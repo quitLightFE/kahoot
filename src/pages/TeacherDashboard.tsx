@@ -1,0 +1,541 @@
+import { useEffect, useState } from "react";
+import { api } from "../services/api";
+import type {
+  CreateQuestionRequest,
+  CreateQuizRequest,
+  Quiz,
+} from "../types/quiz";
+import type { User } from "../types/auth";
+import TeacherLobby from "./TeacherLobby";
+import TeacherGame from "./TeacherGame";
+
+interface TeacherDashboardProps {
+  user: User;
+  onLogout: () => void;
+}
+
+interface QuestionForm {
+  question: string;
+  options: string[];
+  correctAnswer: number;
+  points: number;
+}
+
+const createEmptyQuestion = (): QuestionForm => ({
+  question: "",
+  options: ["", "", "", ""],
+  correctAnswer: 0,
+  points: 100,
+});
+
+const generateQuizCode = (): string => {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  return Array.from({ length: 6 }, () => {
+    const index = Math.floor(Math.random() * chars.length);
+    return chars[index];
+  }).join("");
+};
+
+export default function TeacherDashboard({
+  user,
+  onLogout,
+}: TeacherDashboardProps) {
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+
+  const [title, setTitle] = useState("");
+  const [questions, setQuestions] = useState<QuestionForm[]>([
+    createEmptyQuestion(),
+  ]);
+
+  const [loading, setLoading] = useState(false);
+  const [loadingQuizzes, setLoadingQuizzes] = useState(true);
+
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [selectedQuiz, setSelectedQuiz] = useState<Quiz | null>(null);
+  const [gameQuiz, setGameQuiz] =
+  useState<Quiz | null>(null);
+
+  const loadQuizzes = async () => {
+    try {
+      setLoadingQuizzes(true);
+
+      const response = await api.get<Quiz[]>(`/quizzes?teacherId=${user.id}`);
+
+      setQuizzes(response.data);
+    } catch (requestError) {
+      console.error(requestError);
+      setError("Не удалось загрузить квизы");
+    } finally {
+      setLoadingQuizzes(false);
+    }
+  };
+
+  useEffect(() => {
+    loadQuizzes();
+  }, [user.id]);
+
+  const updateQuestion = (
+    questionIndex: number,
+    field: keyof QuestionForm,
+    value: string | number | string[],
+  ) => {
+    setQuestions((current) =>
+      current.map((question, index) => {
+        if (index !== questionIndex) {
+          return question;
+        }
+
+        return {
+          ...question,
+          [field]: value,
+        };
+      }),
+    );
+  };
+
+  const updateOption = (
+    questionIndex: number,
+    optionIndex: number,
+    value: string,
+  ) => {
+    setQuestions((current) =>
+      current.map((question, index) => {
+        if (index !== questionIndex) {
+          return question;
+        }
+
+        const options = [...question.options];
+        options[optionIndex] = value;
+
+        return {
+          ...question,
+          options,
+        };
+      }),
+    );
+  };
+
+  const addQuestion = () => {
+    setQuestions((current) => [...current, createEmptyQuestion()]);
+  };
+
+  const removeQuestion = (questionIndex: number) => {
+    if (questions.length === 1) {
+      return;
+    }
+
+    setQuestions((current) =>
+      current.filter((_, index) => index !== questionIndex),
+    );
+  };
+
+  const validate = (): string | null => {
+    if (!title.trim()) {
+      return "Введите название квиза";
+    }
+
+    if (questions.length === 0) {
+      return "Добавьте хотя бы один вопрос";
+    }
+
+    for (let i = 0; i < questions.length; i++) {
+      const question = questions[i];
+
+      if (!question.question.trim()) {
+        return `Введите текст вопроса №${i + 1}`;
+      }
+
+      if (question.options.some((option) => !option.trim())) {
+        return `Заполните все варианты ответа в вопросе №${i + 1}`;
+      }
+
+      if (question.points <= 0) {
+        return `Количество баллов в вопросе №${i + 1} должно быть больше 0`;
+      }
+    }
+
+    return null;
+  };
+
+  const handleCreateQuiz = async () => {
+    setError("");
+    setSuccess("");
+
+    const validationError = validate();
+
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const code = generateQuizCode();
+
+     const quizData: CreateQuizRequest = {
+  title: title.trim(),
+  code,
+  teacherId: user.id,
+  status: "waiting",
+  currentQuestion: 0,
+  questionStartedAt: null,
+};
+
+      const quizResponse = await api.post<Quiz>("/quizzes", quizData);
+
+      const quizId = quizResponse.data.id;
+
+      for (const question of questions) {
+        const questionData: CreateQuestionRequest = {
+          quizId,
+          question: question.question.trim(),
+          options: question.options.map((option) => option.trim()),
+          correctAnswer: question.correctAnswer,
+          points: question.points,
+        };
+
+        await api.post("/questions", questionData);
+      }
+
+      setSuccess(`Квиз создан. Код: ${code}`);
+
+      setTitle("");
+      setQuestions([createEmptyQuestion()]);
+
+      await loadQuizzes();
+    } catch (requestError) {
+      console.error(requestError);
+      setError("Не удалось создать квиз");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getStatusLabel = (status: Quiz["status"]) => {
+    switch (status) {
+      case "waiting":
+        return "Ожидание";
+
+      case "started":
+        return "Идёт игра";
+
+      case "finished":
+        return "Завершён";
+    }
+  };
+
+  const getStatusClass = (status: Quiz["status"]) => {
+    switch (status) {
+      case "waiting":
+        return "border-yellow-500/30 bg-yellow-500/10 text-yellow-400";
+
+      case "started":
+        return "border-green-500/30 bg-green-500/10 text-green-400";
+
+      case "finished":
+        return "border-slate-700 bg-slate-800 text-slate-400";
+    }
+  };
+
+  if (gameQuiz) {
+  return (
+    <TeacherGame
+      quiz={gameQuiz}
+      onFinish={() => {
+        setGameQuiz(null);
+        setSelectedQuiz(null);
+        void loadQuizzes();
+      }}
+    />
+  );
+}
+
+  if (selectedQuiz) {
+    return (
+      <TeacherLobby
+  quiz={selectedQuiz}
+  onStart={(startedQuiz) => {
+    setSelectedQuiz(null);
+    setGameQuiz(startedQuiz);
+  }}
+  onBack={() => setSelectedQuiz(null)}
+/>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-950 px-4 py-8 text-white">
+      <div className="mx-auto max-w-5xl">
+        <header className="mb-8 flex items-center justify-between">
+          <div>
+            <p className="text-sm text-slate-400">Teacher</p>
+
+            <h1 className="text-3xl font-bold">Панель учителя</h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800"
+          >
+            Выйти
+          </button>
+        </header>
+
+        <section className="mb-8">
+          <div className="mb-4">
+            <h2 className="text-xl font-semibold">Мои квизы</h2>
+
+            <p className="text-sm text-slate-400">Созданные вами викторины</p>
+          </div>
+
+          {loadingQuizzes ? (
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 text-center text-slate-400">
+              Загрузка...
+            </div>
+          ) : quizzes.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900 p-8 text-center">
+              <p className="text-slate-400">У вас пока нет квизов</p>
+
+              <p className="mt-1 text-sm text-slate-600">
+                Создайте первый квиз ниже
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {quizzes.map((quiz) => (
+                <article
+                  key={quiz.id}
+                  className="rounded-xl border border-slate-800 bg-slate-900 p-5"
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h3 className="font-semibold">{quiz.title}</h3>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        Quiz #{quiz.id}
+                      </p>
+                    </div>
+
+                    <span
+                      className={`rounded-full border px-3 py-1 text-xs ${getStatusClass(
+                        quiz.status,
+                      )}`}
+                    >
+                      {getStatusLabel(quiz.status)}
+                    </span>
+                  </div>
+
+                  <div className="mt-5 rounded-lg bg-slate-950 p-4">
+                    <p className="text-xs uppercase tracking-wider text-slate-500">
+                      Код игры
+                    </p>
+
+                    <p className="mt-1 text-2xl font-bold tracking-[0.3em] text-blue-400">
+                      {quiz.code}
+                    </p>
+                  </div>
+
+                  {quiz.status === "waiting" && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuiz(quiz)}
+                      className="mt-4 w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold transition hover:bg-blue-500"
+                    >
+                      Открыть lobby
+                    </button>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
+          <div className="mb-8">
+            <h2 className="text-xl font-semibold">Создать квиз</h2>
+
+            <p className="mt-1 text-sm text-slate-400">
+              Добавьте название и вопросы для нового квиза.
+            </p>
+          </div>
+
+          <div className="mb-8">
+            <label
+              htmlFor="quiz-title"
+              className="mb-2 block text-sm font-medium text-slate-300"
+            >
+              Название квиза
+            </label>
+
+            <input
+              id="quiz-title"
+              type="text"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Например: HTML Основы"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none transition placeholder:text-slate-600 focus:border-blue-500"
+            />
+          </div>
+
+          <div className="space-y-6">
+            {questions.map((question, questionIndex) => (
+              <article
+                key={questionIndex}
+                className="rounded-xl border border-slate-800 bg-slate-950 p-5"
+              >
+                <div className="mb-5 flex items-center justify-between">
+                  <h3 className="font-semibold">Вопрос {questionIndex + 1}</h3>
+
+                  {questions.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeQuestion(questionIndex)}
+                      className="text-sm text-red-400 transition hover:text-red-300"
+                    >
+                      Удалить
+                    </button>
+                  )}
+                </div>
+
+                <div className="mb-5">
+                  <label
+                    htmlFor={`question-${questionIndex}`}
+                    className="mb-2 block text-sm text-slate-400"
+                  >
+                    Текст вопроса
+                  </label>
+
+                  <input
+                    id={`question-${questionIndex}`}
+                    type="text"
+                    value={question.question}
+                    onChange={(event) =>
+                      updateQuestion(
+                        questionIndex,
+                        "question",
+                        event.target.value,
+                      )
+                    }
+                    placeholder="Например: Что означает HTML?"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="mb-5">
+                  <p className="mb-3 text-sm text-slate-400">Варианты ответа</p>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {question.options.map((option, optionIndex) => (
+                      <div
+                        key={optionIndex}
+                        className={`rounded-lg border p-3 transition ${
+                          question.correctAnswer === optionIndex
+                            ? "border-green-500 bg-green-500/10"
+                            : "border-slate-700 bg-slate-900"
+                        }`}
+                      >
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-xs text-slate-500">
+                            Вариант {optionIndex + 1}
+                          </span>
+
+                          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+                            <input
+                              type="radio"
+                              name={`correct-${questionIndex}`}
+                              checked={question.correctAnswer === optionIndex}
+                              onChange={() =>
+                                updateQuestion(
+                                  questionIndex,
+                                  "correctAnswer",
+                                  optionIndex,
+                                )
+                              }
+                            />
+                            Правильный
+                          </label>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={option}
+                          onChange={(event) =>
+                            updateOption(
+                              questionIndex,
+                              optionIndex,
+                              event.target.value,
+                            )
+                          }
+                          placeholder={`Вариант ${optionIndex + 1}`}
+                          className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="w-full sm:w-48">
+                  <label
+                    htmlFor={`points-${questionIndex}`}
+                    className="mb-2 block text-sm text-slate-400"
+                  >
+                    Максимальные баллы
+                  </label>
+
+                  <input
+                    id={`points-${questionIndex}`}
+                    type="number"
+                    min="1"
+                    value={question.points}
+                    onChange={(event) =>
+                      updateQuestion(
+                        questionIndex,
+                        "points",
+                        Number(event.target.value),
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 outline-none focus:border-blue-500"
+                  />
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={addQuestion}
+            className="mt-6 w-full rounded-lg border border-dashed border-slate-700 py-3 text-sm text-slate-400 transition hover:border-blue-500 hover:text-blue-400"
+          >
+            + Добавить вопрос
+          </button>
+
+          {error && (
+            <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="mt-6 rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-400">
+              {success}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCreateQuiz}
+            disabled={loading}
+            className="mt-6 w-full rounded-lg bg-blue-600 px-5 py-3 font-semibold transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loading ? "Создание..." : "Создать квиз"}
+          </button>
+        </section>
+      </div>
+    </main>
+  );
+}
