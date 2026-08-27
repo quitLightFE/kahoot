@@ -1,58 +1,111 @@
-import { useState } from "react";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+} from "react-router-dom";
+
 import Login from "./pages/Login";
 import Register from "./pages/Register";
-import StudentDashboard from "./pages/StudentDashboard";
-import TeacherDashboard from "./pages/TeacherDashboard";
-import type { User } from "./types/auth";
 
-type AuthPage = "login" | "register";
+import StudentDashboard from "./pages/StudentDashboard";
+import StudentJoin from "./pages/StudentJoinQuiz";
+import StudentLobby from "./pages/StudentLobby";
+import StudentGame from "./pages/StudentGame";
+import StudentResults from "./pages/StudentResults";
+
+import TeacherDashboard from "./pages/TeacherDashboard";
+import TeacherLobby from "./pages/TeacherLobby";
+import TeacherGame from "./pages/TeacherGame";
+
+import ProtectedRoute from "./components/ProtectedRoute";
 
 export default function App() {
-  const [user, setUser] = useState<User | null>(() => {
-    const savedUser = localStorage.getItem("user");
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Public routes */}
 
-    if (!savedUser) {
-      return null;
-    }
-
-    return JSON.parse(savedUser) as User;
-  });
-
-  const [authPage, setAuthPage] = useState<AuthPage>("login");
-
-  function handleAuth(user: User) {
-    setUser(user);
-  }
-
-  function logout() {
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("user");
-
-    setUser(null);
-    setAuthPage("login");
-  }
-
-  if (!user) {
-    if (authPage === "register") {
-      return (
-        <Register
-          onRegister={handleAuth}
-          onLoginClick={() => setAuthPage("login")}
+        <Route
+          path="/login"
+          element={<Login />}
         />
-      );
-    }
 
-    return (
-      <Login
-        onLogin={handleAuth}
-        onRegisterClick={() => setAuthPage("register")}
-      />
-    );
-  }
+        <Route
+          path="/register"
+          element={<Register />}
+        />
 
-  if (user.role === "teacher") {
-    return <TeacherDashboard user={user} onLogout={logout} />;
-  }
+        {/* Student */}
 
-  return <StudentDashboard user={user} onLogout={logout} />;
+        <Route element={<ProtectedRoute role="student" />}>
+          <Route
+            path="/student"
+            element={<StudentDashboard />}
+          />
+
+          <Route
+            path="/student/join"
+            element={<StudentJoin />}
+          />
+
+          <Route
+            path="/student/lobby/:quizId"
+            element={<StudentLobby />}
+          />
+
+          <Route
+            path="/student/game/:quizId"
+            element={<StudentGame />}
+          />
+
+          <Route
+            path="/student/results/:quizId"
+            element={<StudentResults />}
+          />
+        </Route>
+
+        {/* Teacher */}
+
+        <Route element={<ProtectedRoute role="teacher" />}>
+          <Route
+            path="/teacher"
+            element={<TeacherDashboard />}
+          />
+
+          <Route
+            path="/teacher/lobby/:quizId"
+            element={<TeacherLobby />}
+          />
+
+          <Route
+            path="/teacher/game/:quizId"
+            element={<TeacherGame />}
+          />
+        </Route>
+
+        {/* Default */}
+
+        <Route
+          path="/"
+          element={
+            <Navigate
+              to="/login"
+              replace
+            />
+          }
+        />
+
+        <Route
+          path="*"
+          element={
+            <Navigate
+              to="/login"
+              replace
+            />
+          }
+        />
+      </Routes>
+    </BrowserRouter>
+  );
 }

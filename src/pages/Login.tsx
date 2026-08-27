@@ -1,24 +1,22 @@
 import { FormEvent, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../services/api";
 import type {
   LoginRequest,
   LoginResponse,
-  User,
 } from "../types/auth";
 
-interface LoginProps {
-  onLogin: (user: User) => void;
-  onRegisterClick: () => void;
-}
+export default function Login() {
+  const navigate = useNavigate();
 
-export default function Login({ onLogin, onRegisterClick }: LoginProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
     event.preventDefault();
 
     setError("");
@@ -32,15 +30,26 @@ export default function Login({ onLogin, onRegisterClick }: LoginProps) {
     try {
       const response = await api.post<LoginResponse>(
         "/login",
-        data
+        data,
       );
 
       const { accessToken, user } = response.data;
 
-      localStorage.setItem("accessToken", accessToken);
-      localStorage.setItem("user", JSON.stringify(user));
+      localStorage.setItem(
+        "accessToken",
+        accessToken,
+      );
 
-      onLogin(user);
+      localStorage.setItem(
+        "user",
+        JSON.stringify(user),
+      );
+
+      if (user.role === "teacher") {
+        navigate("/teacher", { replace: true });
+      } else {
+        navigate("/student", { replace: true });
+      }
     } catch {
       setError("Неверный email или пароль");
     } finally {
@@ -49,10 +58,10 @@ export default function Login({ onLogin, onRegisterClick }: LoginProps) {
   }
 
   return (
-    <main className="min-h-screen bg-gray-100 flex items-center justify-center px-4">
+    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl"
+        className="w-full max-w-md rounded-2xl bg-slate-700 p-8 shadow-xl text-white"
       >
         <h1 className="text-3xl font-bold">
           Quiz
@@ -63,29 +72,43 @@ export default function Login({ onLogin, onRegisterClick }: LoginProps) {
         </p>
 
         <div className="mt-6">
-          <label className="mb-2 block text-sm font-medium">
+          <label
+            htmlFor="email"
+            className="mb-2 block text-sm font-medium"
+          >
             Email
           </label>
 
           <input
-            type="email"
+            id="email"
+            type="text"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) =>
+              setEmail(event.target.value)
+            }
             placeholder="student@test.com"
+            required
             className="w-full rounded-xl border px-4 py-3 outline-none focus:border-black"
           />
         </div>
 
         <div className="mt-4">
-          <label className="mb-2 block text-sm font-medium">
+          <label
+            htmlFor="password"
+            className="mb-2 block text-sm font-medium"
+          >
             Пароль
           </label>
 
           <input
+            id="password"
             type="password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="••••••••"
+            onChange={(event) =>
+              setPassword(event.target.value)
+            }
+            placeholder="password"
+            required
             className="w-full rounded-xl border px-4 py-3 outline-none focus:border-black"
           />
         </div>
@@ -103,16 +126,18 @@ export default function Login({ onLogin, onRegisterClick }: LoginProps) {
         >
           {loading ? "Входим..." : "Войти"}
         </button>
+
         <div className="mt-5 text-center text-sm text-gray-500">
-  Нет аккаунта?{" "}
-  <button
-    type="button"
-    onClick={onRegisterClick}
-    className="font-medium text-black hover:underline"
-  >
-    Создать аккаунт
-  </button>
-</div>
+          Нет аккаунта?{" "}
+
+          <button
+            type="button"
+            onClick={() => navigate("/register")}
+            className="font-medium text-black hover:underline"
+          >
+            Создать аккаунт
+          </button>
+        </div>
       </form>
     </main>
   );

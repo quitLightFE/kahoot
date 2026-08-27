@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../services/api";
 import type {
   CreateParticipantRequest,
@@ -6,18 +7,16 @@ import type {
   Quiz,
 } from "../types/quiz";
 import type { User } from "../types/auth";
+import useUser from "../hooks/useUser";
 
-interface StudentJoinQuizProps {
-  user: User;
-  onJoined: (quiz: Quiz, participant: Participant) => void;
-  onBack: () => void;
-}
+// interface StudentJoinProps {
+//   user: User;
+// }
 
-export default function StudentJoinQuiz({
-  user,
-  onJoined,
-  onBack,
-}: StudentJoinQuizProps) {
+export default function StudentJoin() {
+  const navigate = useNavigate();
+  const user = useUser();
+
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -55,11 +54,10 @@ export default function StudentJoinQuiz({
         `/participants?quizId=${quiz.id}&studentId=${user.id}`,
       );
 
-      const existingParticipant =
-        existingParticipantResponse.data[0];
+      const existingParticipant = existingParticipantResponse.data[0];
 
       if (existingParticipant) {
-        onJoined(quiz, existingParticipant);
+        navigate(`/student/lobby/${quiz.id}`);
         return;
       }
 
@@ -70,12 +68,9 @@ export default function StudentJoinQuiz({
         score: 0,
       };
 
-      const participantResponse = await api.post<Participant>(
-        "/participants",
-        participantData,
-      );
+      await api.post<Participant>("/participants", participantData);
 
-      onJoined(quiz, participantResponse.data);
+      navigate(`/student/lobby/${quiz.id}`);
     } catch (requestError) {
       console.error(requestError);
       setError("Не удалось подключиться к квизу");
@@ -90,16 +85,14 @@ export default function StudentJoinQuiz({
         <section className="w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => navigate("/student")}
             className="mb-6 text-sm text-slate-400 transition hover:text-white"
           >
             ← Назад
           </button>
 
           <div className="text-center">
-            <h1 className="text-3xl font-bold">
-              Войти в игру
-            </h1>
+            <h1 className="text-3xl font-bold">Войти в игру</h1>
 
             <p className="mt-2 text-sm text-slate-400">
               Введите код, который дал учитель
@@ -118,9 +111,7 @@ export default function StudentJoinQuiz({
               id="quiz-code"
               type="text"
               value={code}
-              onChange={(event) =>
-                setCode(event.target.value.toUpperCase())
-              }
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   void handleJoin();

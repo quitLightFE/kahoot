@@ -1,74 +1,115 @@
 import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../services/api";
+import type { User } from "../types/auth";
 import type {
+  Answer,
   Participant,
   Question,
   Quiz,
 } from "../types/quiz";
 
-interface StudentGameProps {
-  quiz: Quiz;
-  participant: Participant;
-  onFinish: () => void;
-}
-
 const QUESTION_TIME = 15;
 
-export default function StudentGame({
-  quiz: initialQuiz,
-  participant,
-  onFinish,
-}: StudentGameProps) {
-  const [quiz, setQuiz] = useState(initialQuiz);
+export default function StudentGame() {
+  const navigate = useNavigate();
+  const { quizId } = useParams<{ quizId: string }>();
+
+  const [user, setUser] = useState<User | null>(null);
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [participant, setParticipant] =
+    useState<Participant | null>(null);
   const [question, setQuestion] =
     useState<Question | null>(null);
 
   const [timeLeft, setTimeLeft] =
     useState(QUESTION_TIME);
-
   const [selectedAnswer, setSelectedAnswer] =
     useState<number | null>(null);
-
   const [answerSent, setAnswerSent] =
     useState(false);
-
   const [loading, setLoading] = useState(true);
 
-  const loadGame = async () => {
-    try {
-      const quizResponse = await api.get<Quiz>(
-        `/quizzes/${quiz.id}`,
-      );
+  useEffect(() => {
+    const userJson = localStorage.getItem("user");
 
-      const updatedQuiz = quizResponse.data;
-
-      setQuiz(updatedQuiz);
-
-      if (updatedQuiz.status === "finished") {
-        onFinish();
-        return;
-      }
-
-      if (updatedQuiz.status !== "started") {
-        return;
-      }
-
-      const questionsResponse = await api.get<Question[]>(
-        `/questions?quizId=${quiz.id}`,
-      );
-
-      const currentQuestion =
-        questionsResponse.data[updatedQuiz.currentQuestion];
-
-      setQuestion(currentQuestion);
-    } catch (requestError) {
-      console.error(requestError);
-    } finally {
-      setLoading(false);
+    if (!userJson) {
+      navigate("/login", { replace: true });
+      return;
     }
-  };
+
+    try {
+      const currentUser = JSON.parse(userJson) as User;
+      setUser(currentUser);
+    } catch {
+      localStorage.removeItem("user");
+      localStorage.removeItem("accessToken");
+      navigate("/login", { replace: true });
+    }
+  }, [navigate]);
 
   useEffect(() => {
+    if (!quizId || !user) {
+      return;
+    }
+
+    const loadGame = async () => {
+      try {
+        const [quizResponse, questionsResponse] =
+          await Promise.all([
+            api.get<Quiz>(`/quizzes/${quizId}`),
+            api.get<Question[]>(
+              `/questions?quizId=${quizId}`,
+            ),
+          ]);
+
+        const updatedQuiz = quizResponse.data;
+
+        const participantsResponse =
+          await api.get<Participant[]>(
+            `/participants?quizId=${quizId}&studentId=${user.id}`,
+          );
+
+        const currentParticipant =
+          participantsResponse.data[0];
+
+        if (!currentParticipant) {
+          navigate("/student/join", {
+            replace: true,
+          });
+          return;
+        }
+
+        setQuiz(updatedQuiz);
+        setParticipant(currentParticipant);
+
+        if (updatedQuiz.status === "finished") {
+          navigate(`/student/results/${quizId}`, {
+            replace: true,
+          });
+          return;
+        }
+
+        if (updatedQuiz.status !== "started") {
+          navigate(`/student/lobby/${quizId}`, {
+            replace: true,
+          });
+          return;
+        }
+
+        const currentQuestion =
+          questionsResponse.data[
+            updatedQuiz.currentQuestion
+          ];
+
+        setQuestion(currentQuestion ?? null);
+      } catch (requestError) {
+        console.error(requestError);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     void loadGame();
 
     const interval = window.setInterval(() => {
@@ -78,10 +119,11 @@ export default function StudentGame({
     return () => {
       window.clearInterval(interval);
     };
-  }, [quiz.id]);
+  }, [quizId, user, navigate]);
 
   useEffect(() => {
     if (
+      !quiz ||
       quiz.status !== "started" ||
       !quiz.questionStartedAt
     ) {
@@ -115,18 +157,21 @@ export default function StudentGame({
     return () => {
       window.clearInterval(interval);
     };
-  }, [quiz.questionStartedAt, quiz.status]);
+  }, [quiz?.questionStartedAt, quiz?.status]);
 
   useEffect(() => {
     setSelectedAnswer(null);
     setAnswerSent(false);
-  }, [quiz.currentQuestion]);
+  }, [quiz?.currentQuestion]);
 
   const handleAnswer = async (answerIndex: number) => {
     if (
       answerSent ||
       !question ||
-      quiz.status !== "started"
+      !quiz ||
+      !participant ||
+      quiz.status !== "started" ||
+      timeLeft <= 0
     ) {
       return;
     }
@@ -134,18 +179,28 @@ export default function StudentGame({
     setSelectedAnswer(answerIndex);
     setAnswerSent(true);
 
-    const isCorrect =
-      answerIndex === question.correctAnswer;
-
-    const score = isCorrect
-      ? Math.round(
-          question.points *
-            (0.3 + (timeLeft / QUESTION_TIME) * 0.7),
-        )
-      : 0;
-
     try {
-      await api.post("/answers", {
+      const existingAnswersResponse =
+        await api.get<Answer[]>(
+          `/answers?participantId=${participant.id}&questionId=${question.id}`,
+        );
+
+      if (existingAnswersResponse.data.length > 0) {
+        return;
+      }
+
+      const isCorrect =
+        answerIndex === question.correctAnswer;
+
+      const score = isCorrect
+        ? Math.round(
+            question.points *
+              (0.3 +
+                (timeLeft / QUESTION_TIME) * 0.7),
+          )
+        : 0;
+
+      await api.post<Answer>("/answers", {
         quizId: quiz.id,
         questionId: question.id,
         participantId: participant.id,
@@ -155,18 +210,23 @@ export default function StudentGame({
         answeredAt: new Date().toISOString(),
       });
 
-      await api.patch(
-        `/participants/${participant.id}`,
-        {
-          score: participant.score + score,
-        },
-      );
+      const updatedParticipant =
+        await api.patch<Participant>(
+          `/participants/${participant.id}`,
+          {
+            score: participant.score + score,
+          },
+        );
+
+      setParticipant(updatedParticipant.data);
     } catch (requestError) {
       console.error(requestError);
+      setAnswerSent(false);
+      setSelectedAnswer(null);
     }
   };
 
-  if (loading || !question) {
+  if (loading || !quiz || !participant || !question) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
         <p className="text-slate-400">
@@ -220,7 +280,9 @@ export default function StudentGame({
                   onClick={() =>
                     void handleAnswer(index)
                   }
-                  disabled={answerSent || timeLeft === 0}
+                  disabled={
+                    answerSent || timeLeft === 0
+                  }
                   className={`min-h-24 rounded-xl border p-5 text-left font-medium transition ${
                     selected
                       ? "border-blue-500 bg-blue-500/20"
@@ -248,6 +310,10 @@ export default function StudentGame({
               Время вышло
             </div>
           )}
+
+          <div className="mt-6 text-center text-sm text-slate-500">
+            Ваш счёт: {participant.score}
+          </div>
         </section>
       </div>
     </main>

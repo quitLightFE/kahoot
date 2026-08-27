@@ -1,41 +1,89 @@
 import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../services/api";
+import type { User } from "../types/auth";
 import type { Participant, Quiz } from "../types/quiz";
 
-interface StudentResultsProps {
-  quiz: Quiz;
-  participant: Participant;
-  onExit: () => void;
-}
+export default function StudentResults() {
+  const navigate = useNavigate();
+  const { quizId } = useParams<{ quizId: string }>();
 
-export default function StudentResults({
-  quiz,
-  participant,
-  onExit,
-}: StudentResultsProps) {
-  const [participants, setParticipants] = useState<
-    Participant[]
-  >([]);
+  const [user, setUser] = useState<User | null>(null);
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [participant, setParticipant] =
+    useState<Participant | null>(null);
+  const [participants, setParticipants] =
+    useState<Participant[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const userJson = localStorage.getItem("user");
+
+    if (!userJson) {
+      navigate("/login", { replace: true });
+      return;
+    }
+
+    try {
+      const currentUser = JSON.parse(userJson) as User;
+      setUser(currentUser);
+    } catch {
+      localStorage.removeItem("user");
+      localStorage.removeItem("accessToken");
+      navigate("/login", { replace: true });
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    if (!quizId || !user) {
+      return;
+    }
+
     const loadResults = async () => {
       try {
-        const response = await api.get<Participant[]>(
-          `/participants?quizId=${quiz.id}`,
-        );
+        const [quizResponse, participantsResponse] =
+          await Promise.all([
+            api.get<Quiz>(`/quizzes/${quizId}`),
+            api.get<Participant[]>(
+              `/participants?quizId=${quizId}`,
+            ),
+          ]);
 
-        setParticipants(
-          [...response.data].sort(
-            (a, b) => b.score - a.score,
-          ),
-        );
+        const loadedQuiz = quizResponse.data;
+        const loadedParticipants =
+          participantsResponse.data;
+
+        const sortedParticipants = [
+          ...loadedParticipants,
+        ].sort((a, b) => b.score - a.score);
+
+        const currentParticipant =
+          sortedParticipants.find(
+            (item) => item.studentId === user.id,
+          ) ?? null;
+
+        setQuiz(loadedQuiz);
+        setParticipants(sortedParticipants);
+        setParticipant(currentParticipant);
       } catch (requestError) {
         console.error(requestError);
+      } finally {
+        setLoading(false);
       }
     };
 
     void loadResults();
-  }, [quiz.id]);
+  }, [quizId, user]);
+
+  if (loading || !quiz || !participant) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
+        <p className="text-slate-400">
+          Загрузка результатов...
+        </p>
+      </main>
+    );
+  }
 
   const topThree = participants.slice(0, 3);
 
@@ -114,7 +162,7 @@ export default function StudentResults({
 
           <button
             type="button"
-            onClick={onExit}
+            onClick={() => navigate("/student")}
             className="mt-8 w-full rounded-xl bg-blue-600 px-5 py-3 font-semibold transition hover:bg-blue-500"
           >
             Вернуться

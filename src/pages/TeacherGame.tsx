@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../services/api";
 import type {
   Participant,
@@ -6,41 +7,33 @@ import type {
   Quiz,
 } from "../types/quiz";
 
-interface TeacherGameProps {
-  quiz: Quiz;
-  onFinish: () => void;
-}
-
 const QUESTION_TIME = 15;
 
-export default function TeacherGame({
-  quiz: initialQuiz,
-  onFinish,
-}: TeacherGameProps) {
-  const [quiz, setQuiz] = useState(initialQuiz);
+export default function TeacherGame() {
+  const navigate = useNavigate();
+  const { quizId } = useParams<{ quizId: string }>();
+
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [participants, setParticipants] = useState<
-    Participant[]
-  >([]);
-
-  const [timeLeft, setTimeLeft] =
-    useState(QUESTION_TIME);
-
+  const [participants, setParticipants] = useState<Participant[]>(
+    [],
+  );
+  const [timeLeft, setTimeLeft] = useState(QUESTION_TIME);
   const [loading, setLoading] = useState(true);
-  const [changingQuestion, setChangingQuestion] =
-    useState(false);
+  const [changingQuestion, setChangingQuestion] = useState(false);
 
   const loadGame = async () => {
+    if (!quizId) {
+      navigate("/teacher", { replace: true });
+      return;
+    }
+
     try {
       const [quizResponse, questionsResponse, participantsResponse] =
         await Promise.all([
-          api.get<Quiz>(`/quizzes/${initialQuiz.id}`),
-          api.get<Question[]>(
-            `/questions?quizId=${initialQuiz.id}`,
-          ),
-          api.get<Participant[]>(
-            `/participants?quizId=${initialQuiz.id}`,
-          ),
+          api.get<Quiz>(`/quizzes/${quizId}`),
+          api.get<Question[]>(`/questions?quizId=${quizId}`),
+          api.get<Participant[]>(`/participants?quizId=${quizId}`),
         ]);
 
       const updatedQuiz = quizResponse.data;
@@ -50,7 +43,7 @@ export default function TeacherGame({
       setParticipants(participantsResponse.data);
 
       if (updatedQuiz.status === "finished") {
-        onFinish();
+        navigate("/teacher", { replace: true });
       }
     } catch (requestError) {
       console.error(requestError);
@@ -69,10 +62,11 @@ export default function TeacherGame({
     return () => {
       window.clearInterval(interval);
     };
-  }, [initialQuiz.id]);
+  }, [quizId]);
 
   useEffect(() => {
     if (
+      !quiz ||
       quiz.status !== "started" ||
       !quiz.questionStartedAt
     ) {
@@ -106,10 +100,10 @@ export default function TeacherGame({
     return () => {
       window.clearInterval(interval);
     };
-  }, [quiz.questionStartedAt, quiz.status]);
+  }, [quiz?.questionStartedAt, quiz?.status]);
 
   const handleNextQuestion = async () => {
-    if (changingQuestion) {
+    if (changingQuestion || !quiz) {
       return;
     }
 
@@ -140,6 +134,10 @@ export default function TeacherGame({
   };
 
   const handleFinish = async () => {
+    if (!quiz) {
+      return;
+    }
+
     try {
       setChangingQuestion(true);
 
@@ -150,7 +148,7 @@ export default function TeacherGame({
         },
       );
 
-      onFinish();
+      navigate("/teacher", { replace: true });
     } catch (requestError) {
       console.error(requestError);
     } finally {
@@ -158,7 +156,7 @@ export default function TeacherGame({
     }
   };
 
-  if (loading || !questions.length) {
+  if (loading || !quiz || !questions.length) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
         <p className="text-slate-400">
