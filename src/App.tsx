@@ -19,6 +19,7 @@ import TeacherLobby from "./pages/TeacherLobby";
 import TeacherGame from "./pages/TeacherGame";
 
 import ProtectedRoute from "./components/ProtectedRoute";
+import TeacherResults from "./pages/TeacherResult";
 
 export default function App() {
   return (
@@ -63,6 +64,7 @@ export default function App() {
             path="/student/results/:quizId"
             element={<StudentResults />}
           />
+          <Route element={<StudentResults />} path={"/student/results/:quizId"} />
         </Route>
 
         {/* Teacher */}
@@ -81,6 +83,10 @@ export default function App() {
           <Route
             path="/teacher/game/:quizId"
             element={<TeacherGame />}
+          />
+          <Route
+            path="/teacher/results/:quizId"
+            element={<TeacherResults />}
           />
         </Route>
 

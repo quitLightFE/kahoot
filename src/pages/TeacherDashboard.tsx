@@ -42,9 +42,13 @@ export default function TeacherDashboard() {
     createEmptyQuestion(),
   ]);
 
+  // Состояния для JSON импорта
+  const [showJsonImport, setShowJsonImport] = useState(false);
+  const [jsonInput, setJsonInput] = useState("");
+  const [jsonError, setJsonError] = useState("");
+
   const [loading, setLoading] = useState(false);
-  const [loadingQuizzes, setLoadingQuizzes] =
-    useState(true);
+  const [loadingQuizzes, setLoadingQuizzes] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -149,6 +153,51 @@ export default function TeacherDashboard() {
         (_, index) => index !== questionIndex,
       ),
     );
+  };
+
+  // Валидация и применение JSON
+  const handleApplyJson = () => {
+    try {
+      setJsonError("");
+      const parsed = JSON.parse(jsonInput);
+
+      if (!parsed.title || typeof parsed.title !== "string") {
+        throw new Error("Неверный формат: отсутствует или некорректен 'title'");
+      }
+
+      if (!Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+        throw new Error("Неверный формат: 'questions' должен быть непустым массивом");
+      }
+
+      const newQuestions: QuestionForm[] = parsed.questions.map((q: any, i: number) => {
+        if (!q.question || typeof q.question !== "string") {
+          throw new Error(`Ошибка в вопросе ${i + 1}: отсутствует 'question'`);
+        }
+        if (!Array.isArray(q.options) || q.options.length < 2) {
+          throw new Error(`Ошибка в вопросе ${i + 1}: 'options' должен содержать минимум 2 варианта`);
+        }
+        if (typeof q.correctAnswer !== "number" || q.correctAnswer < 0 || q.correctAnswer >= q.options.length) {
+          throw new Error(`Ошибка в вопросе ${i + 1}: неверный 'correctAnswer' (индекс)`);
+        }
+        if (typeof q.points !== "number" || q.points <= 0) {
+          throw new Error(`Ошибка в вопросе ${i + 1}: 'points' должен быть числом > 0`);
+        }
+
+        return {
+          question: q.question,
+          options: q.options.map(String),
+          correctAnswer: q.correctAnswer,
+          points: q.points,
+        };
+      });
+
+      setTitle(parsed.title);
+      setQuestions(newQuestions);
+      setShowJsonImport(false);
+      setJsonInput("");
+    } catch (err: any) {
+      setJsonError(err.message || "Ошибка парсинга JSON. Проверьте синтаксис.");
+    }
   };
 
   const validate = (): string | null => {
@@ -387,6 +436,15 @@ export default function TeacherDashboard() {
                       Открыть lobby
                     </button>
                   )}
+                  {quiz.status === "finished" && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/teacher/results/${quiz.id}`)}
+                      className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 transition hover:bg-slate-700 hover:text-white"
+                    >
+                      Смотреть результаты
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
@@ -394,109 +452,139 @@ export default function TeacherDashboard() {
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
-          <div className="mb-8">
-            <h2 className="text-xl font-semibold">
-              Создать квиз
-            </h2>
+          <div className="mb-8 flex items-start justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">
+                Создать квиз
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                Добавьте название и вопросы для нового квиза.
+              </p>
+            </div>
 
-            <p className="mt-1 text-sm text-slate-400">
-              Добавьте название и вопросы для нового
-              квиза.
-            </p>
-          </div>
-
-          <div className="mb-8">
-            <label
-              htmlFor="quiz-title"
-              className="mb-2 block text-sm font-medium text-slate-300"
+            <button
+              type="button"
+              onClick={() => {
+                setShowJsonImport(!showJsonImport);
+                setJsonError("");
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-700"
             >
-              Название квиза
-            </label>
-
-            <input
-              id="quiz-title"
-              type="text"
-              value={title}
-              onChange={(event) =>
-                setTitle(event.target.value)
-              }
-              placeholder="Например: HTML Основы"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none transition placeholder:text-slate-600 focus:border-blue-500"
-            />
+              {showJsonImport ? "Ввести вручную" : "Импорт из JSON"}
+            </button>
           </div>
 
-          <div className="space-y-6">
-            {questions.map(
-              (question, questionIndex) => (
-                <article
-                  key={questionIndex}
-                  className="rounded-xl border border-slate-800 bg-slate-950 p-5"
+          {/* Блок импорта JSON */}
+          {showJsonImport ? (
+            <div className="mb-8 rounded-xl border border-slate-700 bg-slate-950 p-5">
+              <label className="mb-2 block text-sm font-medium text-slate-300">
+                Вставьте JSON код квиза
+              </label>
+              <textarea
+                value={jsonInput}
+                onChange={(e) => setJsonInput(e.target.value)}
+                placeholder='{"title": "Пример", "questions": [{"question": "...", "options": ["1", "2"], "correctAnswer": 0, "points": 100}]}'
+                className="h-64 w-full resize-y rounded-lg border border-slate-700 bg-slate-900 p-4 font-mono text-sm outline-none transition placeholder:text-slate-700 focus:border-blue-500"
+              />
+              {jsonError && (
+                <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+                  {jsonError}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleApplyJson}
+                className="mt-4 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold transition hover:bg-blue-500"
+              >
+                Применить JSON
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Стандартный ручной ввод */}
+              <div className="mb-8">
+                <label
+                  htmlFor="quiz-title"
+                  className="mb-2 block text-sm font-medium text-slate-300"
                 >
-                  <div className="mb-5 flex items-center justify-between">
-                    <h3 className="font-semibold">
-                      Вопрос {questionIndex + 1}
-                    </h3>
+                  Название квиза
+                </label>
+                <input
+                  id="quiz-title"
+                  type="text"
+                  value={title}
+                  onChange={(event) =>
+                    setTitle(event.target.value)
+                  }
+                  placeholder="Например: HTML Основы"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none transition placeholder:text-slate-600 focus:border-blue-500"
+                />
+              </div>
 
-                    {questions.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          removeQuestion(
+              <div className="space-y-6">
+                {questions.map((question, questionIndex) => (
+                  <article
+                    key={questionIndex}
+                    className="rounded-xl border border-slate-800 bg-slate-950 p-5"
+                  >
+                    <div className="mb-5 flex items-center justify-between">
+                      <h3 className="font-semibold">
+                        Вопрос {questionIndex + 1}
+                      </h3>
+
+                      {questions.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            removeQuestion(questionIndex)
+                          }
+                          className="text-sm text-red-400 transition hover:text-red-300"
+                        >
+                          Удалить
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mb-5">
+                      <label
+                        htmlFor={`question-${questionIndex}`}
+                        className="mb-2 block text-sm text-slate-400"
+                      >
+                        Текст вопроса
+                      </label>
+                      <input
+                        id={`question-${questionIndex}`}
+                        type="text"
+                        value={question.question}
+                        onChange={(event) =>
+                          updateQuestion(
                             questionIndex,
+                            "question",
+                            event.target.value,
                           )
                         }
-                        className="text-sm text-red-400 transition hover:text-red-300"
-                      >
-                        Удалить
-                      </button>
-                    )}
-                  </div>
+                        placeholder="Например: Что означает HTML?"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 outline-none focus:border-blue-500"
+                      />
+                    </div>
 
-                  <div className="mb-5">
-                    <label
-                      htmlFor={`question-${questionIndex}`}
-                      className="mb-2 block text-sm text-slate-400"
-                    >
-                      Текст вопроса
-                    </label>
+                    <div className="mb-5">
+                      <p className="mb-3 text-sm text-slate-400">
+                        Варианты ответа
+                      </p>
 
-                    <input
-                      id={`question-${questionIndex}`}
-                      type="text"
-                      value={question.question}
-                      onChange={(event) =>
-                        updateQuestion(
-                          questionIndex,
-                          "question",
-                          event.target.value,
-                        )
-                      }
-                      placeholder="Например: Что означает HTML?"
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <div className="mb-5">
-                    <p className="mb-3 text-sm text-slate-400">
-                      Варианты ответа
-                    </p>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {question.options.map(
-                        (option, optionIndex) => (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {question.options.map((option, optionIndex) => (
                           <div
                             key={optionIndex}
-                            className={`rounded-lg border p-3 transition ${
-                              question.correctAnswer ===
-                              optionIndex
+                            className={`rounded-lg border p-3 transition ${question.correctAnswer === optionIndex
                                 ? "border-green-500 bg-green-500/10"
                                 : "border-slate-700 bg-slate-900"
-                            }`}
+                              }`}
                           >
                             <div className="mb-2 flex items-center justify-between">
                               <span className="text-xs text-slate-500">
-                                Вариант{" "}
-                                {optionIndex + 1}
+                                Вариант {optionIndex + 1}
                               </span>
 
                               <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
@@ -504,8 +592,7 @@ export default function TeacherDashboard() {
                                   type="radio"
                                   name={`correct-${questionIndex}`}
                                   checked={
-                                    question.correctAnswer ===
-                                    optionIndex
+                                    question.correctAnswer === optionIndex
                                   }
                                   onChange={() =>
                                     updateQuestion(
@@ -515,7 +602,6 @@ export default function TeacherDashboard() {
                                     )
                                   }
                                 />
-
                                 Правильный
                               </label>
                             </div>
@@ -530,53 +616,51 @@ export default function TeacherDashboard() {
                                   event.target.value,
                                 )
                               }
-                              placeholder={`Вариант ${
-                                optionIndex + 1
-                              }`}
+                              placeholder={`Вариант ${optionIndex + 1}`}
                               className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-blue-500"
                             />
                           </div>
-                        ),
-                      )}
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="w-full sm:w-48">
-                    <label
-                      htmlFor={`points-${questionIndex}`}
-                      className="mb-2 block text-sm text-slate-400"
-                    >
-                      Максимальные баллы
-                    </label>
+                    <div className="w-full sm:w-48">
+                      <label
+                        htmlFor={`points-${questionIndex}`}
+                        className="mb-2 block text-sm text-slate-400"
+                      >
+                        Максимальные баллы
+                      </label>
+                      <input
+                        id={`points-${questionIndex}`}
+                        type="number"
+                        min="1"
+                        value={question.points}
+                        onChange={(event) =>
+                          updateQuestion(
+                            questionIndex,
+                            "points",
+                            Number(event.target.value),
+                          )
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </article>
+                ))}
+              </div>
 
-                    <input
-                      id={`points-${questionIndex}`}
-                      type="number"
-                      min="1"
-                      value={question.points}
-                      onChange={(event) =>
-                        updateQuestion(
-                          questionIndex,
-                          "points",
-                          Number(event.target.value),
-                        )
-                      }
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 outline-none focus:border-blue-500"
-                    />
-                  </div>
-                </article>
-              ),
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={addQuestion}
+                className="mt-6 w-full rounded-lg border border-dashed border-slate-700 py-3 text-sm text-slate-400 transition hover:border-blue-500 hover:text-blue-400"
+              >
+                + Добавить вопрос
+              </button>
+            </>
+          )}
 
-          <button
-            type="button"
-            onClick={addQuestion}
-            className="mt-6 w-full rounded-lg border border-dashed border-slate-700 py-3 text-sm text-slate-400 transition hover:border-blue-500 hover:text-blue-400"
-          >
-            + Добавить вопрос
-          </button>
-
+          {/* Ошибки и сабмит */}
           {error && (
             <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
               {error}
@@ -592,8 +676,11 @@ export default function TeacherDashboard() {
           <button
             type="button"
             onClick={handleCreateQuiz}
-            disabled={loading}
-            className="mt-6 w-full rounded-lg bg-blue-600 px-5 py-3 font-semibold transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={loading || showJsonImport}
+            className={`mt-6 w-full rounded-lg px-5 py-3 font-semibold transition ${showJsonImport
+                ? "bg-slate-800 text-slate-500 cursor-not-allowed"
+                : "bg-blue-600 hover:bg-blue-500"
+              } disabled:opacity-50`}
           >
             {loading ? "Создание..." : "Создать квиз"}
           </button>

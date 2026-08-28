@@ -134,21 +134,17 @@ export default function TeacherGame() {
   };
 
   const handleFinish = async () => {
-    if (!quiz) {
-      return;
-    }
-
+    if (!quiz) return;
     try {
       setChangingQuestion(true);
+      await api.patch<Quiz>(`/quizzes/${quiz.id}`, {
+        status: "finished",
+      });
 
-      await api.patch<Quiz>(
-        `/quizzes/${quiz.id}`,
-        {
-          status: "finished",
-        },
-      );
+      // Было: navigate("/teacher", { replace: true });
+      // Стало:
+      navigate(`/teacher/results/${quiz.id}`, { replace: true });
 
-      navigate("/teacher", { replace: true });
     } catch (requestError) {
       console.error(requestError);
     } finally {
@@ -198,11 +194,10 @@ export default function TeacherGame() {
           </div>
 
           <div
-            className={`flex h-20 w-20 items-center justify-center rounded-full border-4 text-2xl font-bold ${
-              timeLeft <= 5
+            className={`flex h-20 w-20 items-center justify-center rounded-full border-4 text-2xl font-bold ${timeLeft <= 5
                 ? "border-red-500 text-red-400"
                 : "border-blue-500 text-blue-400"
-            }`}
+              }`}
           >
             {timeLeft}
           </div>
@@ -225,12 +220,11 @@ export default function TeacherGame() {
                 (option, index) => (
                   <div
                     key={index}
-                    className={`rounded-xl border p-5 ${
-                      index ===
-                      currentQuestion.correctAnswer
+                    className={`rounded-xl border p-5 ${index ===
+                        currentQuestion.correctAnswer
                         ? "border-green-500/50 bg-green-500/10"
                         : "border-slate-800 bg-slate-900"
-                    }`}
+                      }`}
                   >
                     <span className="mr-3 text-slate-500">
                       {index + 1}.
@@ -240,10 +234,10 @@ export default function TeacherGame() {
 
                     {index ===
                       currentQuestion.correctAnswer && (
-                      <span className="ml-3 text-xs text-green-400">
-                        Правильный
-                      </span>
-                    )}
+                        <span className="ml-3 text-xs text-green-400">
+                          Правильный
+                        </span>
+                      )}
                   </div>
                 ),
               )}
