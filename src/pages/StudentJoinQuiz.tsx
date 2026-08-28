@@ -6,7 +6,7 @@ import type {
   Participant,
   Quiz,
 } from "../types/quiz";
-import type { User } from "../types/auth";
+// import type { User } from "../types/auth";
 import useUser from "../hooks/useUser";
 
 // interface StudentJoinProps {
@@ -23,6 +23,11 @@ export default function StudentJoin() {
 
   const handleJoin = async () => {
     setError("");
+
+    if(!user) {
+      setError("Необходимо войти в аккаунт")
+      return
+    }
 
     const normalizedCode = code.trim().toUpperCase();
 
