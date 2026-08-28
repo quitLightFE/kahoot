@@ -17,7 +17,8 @@ export default function TeacherLobby() {
     const [error, setError] = useState("");
 
     const loadData = async () => {
-        if (!quiz) {
+        if (!quizId) {
+            setError("Игра не найдена")
             return;
         }
         try {
